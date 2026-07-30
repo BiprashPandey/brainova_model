@@ -4,24 +4,24 @@ An end-to-end ML pipeline for detecting early mental-state drift from
 passive mobile sensing data (built against the StudentLife dataset
 schema), matching the four-phase design in the blueprint:
 
-1. **Data Preprocessing** (`data_preprocessing.py`) — parses raw, messy
+1. **Data Preprocessing** (`01_data_preprocessing.ipynb`) — parses raw, messy
    per-student JSON/CSV sensor logs (activity, dark/screen-off, phonelock,
    conversation, bluetooth, GPS, PHQ-9 / PSS EMA files) into one clean
    daily table per student, then a unified cohort table.
-2. **Feature Engineering & Labels** (`feature_engineering.py`) — computes
+2. **Feature Engineering & Labels** (`02_feature_engineering.ipynb`) — computes
    rolling 14-day *personal-baseline* Z-scores per biomarker
    (`Z_t = (X_t − μ_rolling) / σ_rolling`), 7/14/30-day trend slopes,
    cross-signal convergence counts, missingness indicators with capped
    forward-fill, and forward-looking supervised labels
    (`elevated_risk_label`, `drift_score_reg`) from the sparse EMA
    observations.
-3. **Modeling** (`models/`):
-   - `baseline_gbm.py` — interpretable XGBoost/LightGBM baseline on
+3. **Modeling**:
+   - `03_baseline_gbm.ipynb` — interpretable XGBoost/LightGBM baseline on
      flattened summary-statistic features, with feature importances.
-   - `sequential_lstm.py` — a GRU sequence model over `[T × F]` daily
+   - `04_sequential_lstm.ipynb` — a GRU sequence model over `[T × F]` daily
      z-scored feature sequences, trained to recognize the *velocity* of
      drift rather than a single day's snapshot.
-4. **Evaluation** (`utils/evaluation.py`) — PR-AUC as the primary metric
+4. **Evaluation** (`05_evaluation_comparison.ipynb`) — PR-AUC as the primary metric
    (not accuracy, since elevated-risk days are the rare class), plus
    ROC-AUC, confusion matrices, and a precision-optimal operating point
    for calibrating an escalation trigger. All splits are **temporal**
@@ -48,21 +48,26 @@ CSV or JSON/JSON-lines are both accepted per channel (`_load_any` in
 `data_preprocessing.py` tries both). If your dump's column names differ,
 adjust the small rename maps near the top of each `aggregate_*` function.
 
-## Running the full pipeline
+## Running the pipeline
 
 ```bash
 pip install -r requirements.txt
-
-python train.py --raw_root raw_data --out_root processed_data
+jupyter lab   # or jupyter notebook
 ```
 
-Or run phases individually:
+Then run the notebooks **in order**, each writes the input the next one needs:
+
+1. `01_data_preprocessing.ipynb` -> `processed_data/daily_unified.csv`
+2. `02_feature_engineering.ipynb` -> `processed_data/daily_features.csv`, `tabular_windows.csv`
+3. `03_baseline_gbm.ipynb` -> trains + evaluates the GBM baseline
+4. `04_sequential_lstm.ipynb` -> trains + evaluates the GRU sequence model
+   (requires a working PyTorch install)
+5. `05_evaluation_comparison.ipynb` -> side-by-side PR-AUC comparison
+
+Each notebook can also be run non-interactively:
 
 ```bash
-python data_preprocessing.py          # -> processed_data/daily_unified.csv
-python feature_engineering.py         # -> processed_data/daily_features.csv, tabular_windows.csv
-python -m models.baseline_gbm         # trains + evaluates the GBM
-python -m models.sequential_lstm      # trains + evaluates the GRU
+jupyter nbconvert --to notebook --execute --inplace 01_data_preprocessing.ipynb
 ```
 
 ## Key design decisions
@@ -86,7 +91,7 @@ python -m models.sequential_lstm      # trains + evaluates the GRU
 
 ## Notes / things to adapt to your actual data dump
 
-- Column names in the `aggregate_*` functions use StudentLife's typical
+- Column names in the `aggregate_*` functions (notebook `01`) use StudentLife's typical
   schema but include fallbacks (`df.columns[0]`, etc.) — verify against
   your actual files rather than trusting the fallback blindly.
 - `EMA_COLS` assumes precomputed `phq9_total` / `pss_total` columns, or
